@@ -1,0 +1,46 @@
+services:
+  cassandra:
+    image: cassandra:latest
+    container_name: cassandra
+    ports:
+      - "9042:9042"
+    environment:
+      CASSANDRA_CLUSTER_NAME: chronix_cluster
+      CASSANDRA_DC: datacenter1
+      CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
+    volumes:
+      - cassandra-data:/var/lib/cassandra
+    healthcheck:
+      test: [ "CMD", "cqlsh", "-e", "describe keyspaces" ]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    restart: unless-stopped
+
+  cassandra-setup:
+    image: cassandra:latest
+    container_name: cassandra-setup
+    depends_on:
+      cassandra:
+        condition: service_healthy
+    volumes:
+      - ./src/main/resources/cql:/cql
+    command: /bin/bash -c "cqlsh cassandra -f /cql/create-keyspace.cql"
+
+  backend:
+    build: .
+    container_name: chronix-backend
+    depends_on:
+      cassandra-setup:
+        condition: service_completed_successfully
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_CASSANDRA_CONTACT_POINTS: cassandra
+      SPRING_CASSANDRA_PORT: 9042
+      SPRING_CASSANDRA_KEYSPACE_NAME: chronix
+      SPRING_CASSANDRA_LOCAL_DATACENTER: datacenter1
+    restart: unless-stopped
+
+volumes:
+  cassandra-data:
